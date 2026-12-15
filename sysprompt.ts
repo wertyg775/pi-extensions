@@ -268,6 +268,7 @@ export default function (pi: ExtensionAPI) {
 					const next = Math.min(Math.max(0, offset + delta), maxOffset(width));
 					if (next === offset) return;
 					offset = next;
+					(tui as any).resetTextSelection?.(); // a selection would no longer match the moved text
 					tui.requestRender();
 				};
 				const pad = (line: string, width: number) => line + " ".repeat(Math.max(0, width - visibleWidth(line)));
@@ -282,11 +283,16 @@ export default function (pi: ExtensionAPI) {
 						while (view.length < height) view.push("");
 						const canScroll = lines.length > height;
 						const hint = `Esc to close · p to ${showPaths ? "hide" : "show"} full paths${canScroll ? " · ↑↓ to scroll" : ""}`;
-						return [...view, truncateToWidth(theme.fg("dim", hint), width)].map((line) => pad(line, width));
+						// With clean-copy loaded, the row indent is left out of selections like pi's own padding.
+						const cleanCopy = (globalThis as any)[Symbol.for("pi-extensions.clean-copy.api")];
+						const marked = cleanCopy ? view.map((line) => cleanCopy.markMargin(line, 2)) : view;
+						return [...marked, truncateToWidth(theme.fg("dim", hint), width)].map((line) => pad(line, width));
 					},
-					// Claim every mouse event so the conversation underneath never scrolls; the wheel scrolls this view.
+					// The wheel scrolls this view, never the conversation underneath. Other mouse events
+					// fall through to pi's own text selection, which works over overlays.
 					handleMouse(event: { type: string; wheelDelta?: number }) {
-						if (event.type === "wheel" && event.wheelDelta) scroll(event.wheelDelta);
+						if (event.type !== "wheel") return undefined;
+						if (event.wheelDelta) scroll(event.wheelDelta);
 						return { handled: true };
 					},
 					handleInput(data: string): void {
@@ -295,6 +301,7 @@ export default function (pi: ExtensionAPI) {
 						} else if (matchesKey(data, "p")) {
 							showPaths = !showPaths;
 							body = undefined;
+							(tui as any).resetTextSelection?.();
 							tui.requestRender();
 						} else if (matchesKey(data, "up")) scroll(-1);
 						else if (matchesKey(data, "down")) scroll(1);

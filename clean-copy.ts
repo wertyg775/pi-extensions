@@ -27,6 +27,10 @@ const MARK_START = "\x1b_pi-ns\x07";
 const MARK_END = "\x1b_pi-ne\x07";
 const MARK_PREFIX = "\x1b_pi-n";
 const STATE_KEY = Symbol.for("pi-extensions.clean-copy");
+/** Lets other extensions mark their own margins: globalThis[API_KEY]?.markMargin(line, cells). */
+const API_KEY = Symbol.for("pi-extensions.clean-copy.api");
+/** The last frame before its markers were stripped, for copying selections made over overlays. */
+const RAW_SCREEN = Symbol.for("pi-extensions.clean-copy.raw-screen");
 
 type AnyProto = Record<string, any>;
 type Restore = () => void;
@@ -195,7 +199,7 @@ function highlightContentOnly(text: string, highlight: (s: string) => string): s
 	let out = "";
 	segments.forEach((segment, index) => {
 		if (segment.margin || index > lastIndex) out += segment.text;
-		else if (index < lastIndex) out += highlight(segment.text);
+		else if (index < lastIndex) out += piTui.visibleWidth(segment.text) > 0 ? highlight(segment.text) : segment.text;
 		else out += highlight(segment.text.slice(0, lastCut)) + segment.text.slice(lastCut);
 	});
 	return out;
@@ -248,6 +252,7 @@ function install(): Restore {
 	// 2. Never let markers reach the terminal. Both screens inherit applyLineResets from TuiBase.
 	const stripMarkers = (orig: Function) =>
 		function (this: any, lines: string[]) {
+			this[RAW_SCREEN] = lines.slice();
 			for (let i = 0; i < lines.length; i++) {
 				const line = lines[i];
 				if (typeof line === "string" && line.includes(MARK_PREFIX)) {
@@ -268,7 +273,10 @@ function install(): Restore {
 					try {
 						const selection = this.getSelectionBounds();
 						if (!selection) return undefined;
-						let sourceLines: string[] = this.previousScreen;
+						// Selections made while an overlay is open use screen rows: read them with markers intact.
+						const raw: string[] | undefined = this[RAW_SCREEN];
+						let sourceLines: string[] =
+							raw && raw.length === this.previousScreen?.length ? raw : this.previousScreen;
 						if (selection.start.scrollView) {
 							if (!this.currentLayout) return undefined;
 							const box = findScrollViewBox(this.currentLayout, selection.start.scrollView);
@@ -304,6 +312,12 @@ function install(): Restore {
 			},
 		),
 	);
+
+	const g = globalThis as any;
+	g[API_KEY] = { markMargin };
+	restores.push(() => {
+		delete g[API_KEY];
+	});
 
 	return () => {
 		for (const restore of restores.reverse()) restore();
