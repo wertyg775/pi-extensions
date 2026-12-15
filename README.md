@@ -6,6 +6,7 @@ This repo contains extensions I created for my pi coding agent harness. Feel fre
 | --- | --- |
 | tokens-per-second.ts | Measures throughput of the Agent in tok/s |
 | web-search.ts | Adds web search tool using Exa Agent Search API|
+| sysprompt.ts | `/sysprompt` shows the system prompt size in tokens and the files it is built from |
 | clean-copy.ts | Keeps the left padding on screen but leaves it out of text copied with the mouse in fullscreen mode |
 
 ```
